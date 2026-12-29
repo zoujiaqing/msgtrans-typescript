@@ -30,6 +30,14 @@ const decode = (b: Uint8Array) => new TextDecoder().decode(b);
 // ---------------------------------------------------------------------------
 
 describe('strict decode', () => {
+  it('limits metadata independently of payload on both paths', () => {
+    const packet = Packet.oneWay(7, text('data'), text('route:abc'));
+    const limits = { maxPayloadLen: 4, maxMetadataSize: 8 };
+    expect(() => packet.encode(limits)).toThrow();
+    expect(() => Packet.decodeExact(packet.encode(), limits)).toThrow(DecodeLimitError);
+    expect(packet.encode().slice(8, 10)).toEqual(Uint8Array.of(0, 9));
+  });
+
   const validFrame = (mutate?: (bytes: Uint8Array) => void): Uint8Array => {
     const bytes = new Packet({
       packetType: PacketType.OneWay,
@@ -64,7 +72,7 @@ describe('strict decode', () => {
   it('a declared payload over the configured limit is rejected before allocation', () => {
     const bytes = validFrame();
     expect(() =>
-      Packet.decodeExact(bytes, { maxPayloadLen: 2, maxExtHeaderLen: 0xffff }),
+      Packet.decodeExact(bytes, { maxPayloadLen: 2, maxMetadataSize: 0xffff }),
     ).toThrow(DecodeLimitError);
   });
 
@@ -75,7 +83,7 @@ describe('strict decode', () => {
       payload: new Uint8Array(64),
     });
     expect(() =>
-      over.encode({ maxPayloadLen: 16, maxExtHeaderLen: 0xffff }),
+      over.encode({ maxPayloadLen: 16, maxMetadataSize: 0xffff }),
     ).toThrow(DecodeLimitError);
   });
 });

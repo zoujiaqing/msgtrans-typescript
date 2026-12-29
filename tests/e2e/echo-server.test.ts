@@ -7,7 +7,7 @@ import {
   type WebSocketLike,
 } from '../../src/index.js';
 import {
-  DEFAULT_MAX_EXT_HEADER_LEN,
+  DEFAULT_MAX_METADATA_SIZE,
   DEFAULT_MAX_PAYLOAD_LEN,
 } from '../../src/constants.js';
 import { spawnDedicatedEchoServer, type SpawnedServer } from './setup.js';
@@ -60,7 +60,7 @@ it('round-trips a maximum-size default frame with both headers', async () => {
     await client.connect();
     const body = Buffer.alloc(DEFAULT_MAX_PAYLOAD_LEN, 0xa5);
     const reply = await client.request(body, {
-      extHeader: new Uint8Array(DEFAULT_MAX_EXT_HEADER_LEN),
+      metadata: new Uint8Array(DEFAULT_MAX_METADATA_SIZE),
     });
     expect(Buffer.from(reply).equals(body)).toBe(true);
   } finally {

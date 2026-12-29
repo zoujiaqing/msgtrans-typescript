@@ -52,7 +52,7 @@ function buildFromSpec(spec: FixtureJson): Packet {
     packetType: spec.packet_type as PacketType,
     bizType: spec.biz_type,
     messageId: spec.message_id,
-    extHeader: hexDecode(spec.ext_header_hex),
+    metadata: hexDecode(spec.ext_header_hex),
     payload: hexDecode(spec.payload_hex),
     reserved: spec.reserved,
   });
@@ -106,9 +106,9 @@ describe('fixture batch 1 — round-trip', () => {
       expect(parsed.messageId).toBe(spec.message_id);
       expect(parsed.reserved).toBe(spec.reserved);
 
-      const expectedExt = hexDecode(spec.ext_header_hex);
+      const expectedMetadata = hexDecode(spec.ext_header_hex);
       const expectedPayload = hexDecode(spec.payload_hex);
-      expect(Array.from(parsed.extHeader)).toEqual(Array.from(expectedExt));
+      expect(Array.from(parsed.metadata)).toEqual(Array.from(expectedMetadata));
       expect(Array.from(parsed.payload)).toEqual(Array.from(expectedPayload));
 
       // Direction 2: rebuild from .json, encode == .bin byte-for-byte
@@ -118,7 +118,7 @@ describe('fixture batch 1 — round-trip', () => {
 
       // Total length consistency
       expect(binBytes.length).toBe(
-        FIXED_HEADER_LEN + expectedExt.length + expectedPayload.length,
+        FIXED_HEADER_LEN + expectedMetadata.length + expectedPayload.length,
       );
     });
   }

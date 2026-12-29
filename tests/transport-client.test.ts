@@ -380,40 +380,61 @@ describe('TransportClient — Rust-compat surface', () => {
     expect(enqueued).toEqual([1]);
   });
 
-  it('SendOptions.extHeader is propagated onto the wire packet', async () => {
+  it('SendOptions.metadata is propagated onto the wire packet', async () => {
     const t = new FakeTransport();
     const c = await newClient(t);
     await c.connect();
 
-    const ext = new TextEncoder().encode('route:msg');
+    const metadataBytes = new TextEncoder().encode('route:msg');
     await c.send(new TextEncoder().encode('payload'), {
       bizType: 7,
-      extHeader: ext,
+      metadata: metadataBytes,
     });
 
     expect(t.sent).toHaveLength(1);
     const p = t.sent[0]!;
     expect(p.bizType).toBe(7);
-    expect(Array.from(p.extHeader)).toEqual(Array.from(ext));
+    expect(Array.from(p.metadata)).toEqual(Array.from(metadataBytes));
   });
 
-  it('respond() propagates extHeader', async () => {
+  it('request and response metadata remain independent', async () => {
+    const t = new FakeTransport();
+    const c = await newClient(t);
+    const requestMeta = Uint8Array.of(0, 255);
+    const pending = c.requestMessage(Uint8Array.of(42), { metadata: requestMeta });
+    await flush();
+    const sent = t.sent[0]!;
+    expect(sent.metadata).toEqual(requestMeta);
+    const response = Packet.response(sent.messageId, Uint8Array.of(7));
+    response.setMetadata(Uint8Array.of(3));
+    t.fireMessage(response);
+    const received = await pending;
+    expect(received.metadataLength).toBe(1);
+    expect(received.metadata).toEqual(Uint8Array.of(3));
+    expect(received.payload).toEqual(Uint8Array.of(7));
+    await c.disconnect();
+  });
+
+  it('respond() propagates metadata', async () => {
     const t = new FakeTransport();
     const c = await newClient(t);
     let captured: ClientRequest | null = null;
     c.on('request', (r) => {
       captured = r;
     });
-    t.fireMessage(makeRequestInbound(7, 5));
+    const incoming = makeRequestInbound(7, 5);
+    incoming.setMetadata(Uint8Array.of(9));
+    t.fireMessage(incoming);
     await flush();
 
-    const ext = new TextEncoder().encode('route:reply');
-    await captured!.respond(new TextEncoder().encode('!'), { extHeader: ext });
+    expect(captured!.metadata).toEqual(Uint8Array.of(9));
+    const metadataBytes = new TextEncoder().encode('route:reply');
+    await captured!.respond(new TextEncoder().encode('!'), { metadata: metadataBytes });
 
     expect(t.sent).toHaveLength(1);
     const r = t.sent[0]!;
     expect(r.messageId).toBe(7); // reused
-    expect(Array.from(r.extHeader)).toEqual(Array.from(ext));
+    expect(Array.from(r.metadata)).toEqual(Array.from(metadataBytes));
   });
 
   it('SendOptions.compression=None is allowed and reaches the packet', async () => {

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased — Rust 2.1 metadata
+
+- Breaking source change. Replace `extHeader` with `metadata`, `maxExtHeaderLen` with
+  `maxMetadataSize` and the two `*_MAX_EXT_HEADER_LEN` constants with `*_MAX_METADATA_SIZE`.
+- Use `requestMessage()` to inspect response metadata. Wire v1 and the Rust fixture bytes are unchanged.
+
 ## 0.6.2-beta.0 — 2026-08-14
 
 **Final supervisor closure + API freeze prep** (tenth review; the

@@ -4,16 +4,47 @@ TypeScript client runtime for the [msgtrans](https://github.com/zoujiaqing/msgtr
 
 `@msgtrans/client` is the language mapping of the `msgtrans` Rust client surface — same Packet semantics, same Request/Response correlation rules, same wire bytes. The wire format is defined by [`WIRE_FORMAT.md`](https://github.com/zoujiaqing/msgtrans/blob/main/docs/WIRE_FORMAT.md) and conformance is verified by a shared cross-language fixture suite.
 
-> **Status: 0.6.2-beta.0** — Connector/Session SPI with a serialized lifecycle supervisor: per-connection ownership at the public boundary, strict decode, transport-owned message ids, serialized inbound normalization, and working zlib compression (native streams), all fixture- and E2E-verified against the Rust 2.0 server.
+> **Development API (unreleased)** — Connector/Session SPI with a serialized lifecycle supervisor: per-connection ownership at the public boundary, strict decode, transport-owned message ids, serialized inbound normalization, and working zlib compression (native streams), all fixture- and E2E-verified against the Rust 2.1 candidate.
 >
 > **Compatibility matrix**
 >
 > | @msgtrans/client | msgtrans (Rust) | Wire protocol |
 > |---|---|---|
+> | main (metadata) | 2.1.0 candidate | v1 |
 > | 0.2.x – 0.6.x | 2.0.x | v1 |
 > | 0.1.x | 1.0.x / 2.0.x | v1 |
 >
 > The version numbers deliberately do NOT lock step with the Rust crate: this is a browser, single-connection client, not a full mapping of the Rust server architecture. What IS aligned: the wire format, the request lifecycle, strict decoding, and the error semantics.
+
+## Metadata in the Rust 2.1 API
+
+**Fixed header (16 bytes) → metadata → payload.** Like HTTP headers, metadata
+carries context such as an application version, language, time zone or trace ID.
+The peers agree on the encoding. MsgTrans passes these bytes through unchanged
+and compresses only the payload. Responses can carry independent metadata.
+
+Wire v1 is unchanged. At byte offset 8, a big-endian unsigned 16-bit integer
+gives the metadata length (0–65,535 bytes). Zero means the payload starts at
+byte 16. Reserved flags remain separate.
+
+This checkout replaces `extHeader` with `metadata` and `maxExtHeaderLen` with
+`maxMetadataSize`. Update callers before upgrading. There are no runtime aliases.
+Published packages retain their original APIs.
+
+```ts
+// Application-defined TLV from the Rust README: language (tag 2), five UTF-8 bytes.
+const metadata = Uint8Array.of(2, 0, 5, ...new TextEncoder().encode('zh-CN'));
+const body = new TextEncoder().encode('{"text":"hello"}');
+await client.send(body, { metadata });
+const reply = await client.requestMessage(body, { metadata });
+console.log(reply.metadataLength, reply.payload.length);
+```
+
+`request()` still returns only the payload. Read `message.metadata` or
+`request.metadata` on incoming events and pass `{ metadata }` to `respond()`.
+For raw packets use `packet.metadata`, `packet.setMetadata(bytes)` and
+`packet.metadataLength`. Configure `limits.maxMetadataSize` on the connector.
+The exported bounds are `WIRE_MAX_METADATA_SIZE` and `DEFAULT_MAX_METADATA_SIZE`.
 
 ## Install
 
@@ -143,7 +174,7 @@ client.on('error',           (error: unknown) => void): () => void;
 ```ts
 interface SendOptions {
   bizType?: number;
-  extHeader?: Uint8Array;
+  metadata?: Uint8Array;
   compression?: CompressionType;     // Zlib works out of the box (native
                                      // streams); Zstd via an injected codec.
                                      // No codec => the send REJECTS — a raw
@@ -156,7 +187,7 @@ interface RequestOptions extends SendOptions {
 }
 ```
 
-`ClientMessage` (OneWay) exposes `payload`/`data`, `bizType`, `messageId`, `extHeader` — and no `respond` at all: the split is typed, not a runtime flag. `ClientRequest` adds `respond(payload, options?)`, which answers at most once, reuses the original `messageId`, and refuses to write onto a later connection generation (a stale response after a reconnect could complete a different server-side request that drew the same id).
+`ClientMessage` (OneWay) exposes `payload`/`data`, `bizType`, `messageId`, `metadata` — and no `respond` at all: the split is typed, not a runtime flag. `ClientRequest` adds `respond(payload, options?)`, which answers at most once, reuses the original `messageId`, and refuses to write onto a later connection generation (a stale response after a reconnect could complete a different server-side request that drew the same id).
 
 ## Rust ↔ TypeScript mapping
 
@@ -217,7 +248,7 @@ Cross-language conformance is enforced: every release runs the same fixture set 
 
 [Apache-2.0](./LICENSE)
 
-### Rust 2.0 interoperability checks
+### Rust 2.1 interoperability checks
 
 Use the Rust server's WebSocket upgrade URL, including its configured path.
 If you offer a subprotocol, use `protocols: ['msgtrans.v1']`; a default Rust
@@ -230,7 +261,7 @@ The experimental WebTransport connector requires an HTTP/3 WebTransport
 server. A native MsgTrans QUIC port is not such a server, even though both use
 QUIC and a length-prefixed application stream.
 
-To check a specific Rust checkout or an unpacked `msgtrans-2.0.0.crate`:
+To check a specific Rust checkout or an unpacked `msgtrans-2.1.0.crate`:
 
 ```sh
 MSGTRANS_RUST_DIR=/path/to/rust-candidate npm run sync-fixtures -- --check

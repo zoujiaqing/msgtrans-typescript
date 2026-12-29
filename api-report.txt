@@ -44,8 +44,8 @@ export declare class ZlibCodec implements CompressionCodec {
 // ===== constants.d.ts =====
 export declare const PROTOCOL_VERSION = 1;
 export declare const FIXED_HEADER_LEN = 16;
-/** Wire-format ceiling for `ext_header_len` — the field is a u16. */
-export declare const WIRE_MAX_EXT_HEADER_LEN = 65535;
+/** Wire-format ceiling for `metadata_len` — the field is a u16. */
+export declare const WIRE_MAX_METADATA_SIZE = 65535;
 /** Wire-format ceiling for `payload_len` — the field is a u32. */
 export declare const WIRE_MAX_PAYLOAD_LEN = 4294967295;
 /**
@@ -57,8 +57,8 @@ export declare const WIRE_MAX_PAYLOAD_LEN = 4294967295;
  * frame the server was guaranteed to kill the connection over.
  */
 export declare const DEFAULT_MAX_PAYLOAD_LEN: number;
-/** Default maximum ext-header per frame: the u16 wire ceiling. */
-export declare const DEFAULT_MAX_EXT_HEADER_LEN = 65535;
+/** Default maximum metadata per frame: the u16 wire ceiling. */
+export declare const DEFAULT_MAX_METADATA_SIZE = 65535;
 //# sourceMappingURL=constants.d.ts.map
 // ===== errors.d.ts =====
 export declare class WireFormatError extends Error {
@@ -85,7 +85,7 @@ export declare class UnknownWireValueError extends WireFormatError {
 }
 /**
  * A structurally valid frame that exceeds the configured `DecodeLimits`
- * (payload, ext header, or decompressed size). A protocol-level violation:
+ * (payload, metadata, or decompressed size). A protocol-level violation:
  * under strict semantics the connection is closed, matching the Rust side.
  */
 export declare class DecodeLimitError extends WireFormatError {
@@ -229,7 +229,7 @@ export { TransportClient } from './transport-client.js';
 export type { ClientMessage, ClientRequest } from './transport-client.js';
 export type { TransportClientOptions, ConnectRetryOptions, SendOptions, RequestOptions, } from './transport-client.js';
 export { WireFormatError, UnsupportedVersionError, IncompletePacketError, UnknownWireValueError, DecodeLimitError, TransportError, BackpressureError, QueueOverflowError, UnsupportedCompressionError, IdExhaustedError, RequestTimeoutError, } from './errors.js';
-export { FIXED_HEADER_LEN, PROTOCOL_VERSION, WIRE_MAX_EXT_HEADER_LEN, WIRE_MAX_PAYLOAD_LEN, DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_MAX_EXT_HEADER_LEN, } from './constants.js';
+export { FIXED_HEADER_LEN, PROTOCOL_VERSION, WIRE_MAX_METADATA_SIZE, WIRE_MAX_PAYLOAD_LEN, DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_MAX_METADATA_SIZE, } from './constants.js';
 //# sourceMappingURL=index.d.ts.map
 // ===== packet.d.ts =====
 export declare const PacketType: {
@@ -245,7 +245,7 @@ export declare const CompressionType: {
 };
 export type CompressionType = (typeof CompressionType)[keyof typeof CompressionType];
 /**
- * Wire metadata bits in the `reserved` field.
+ * Wire flag bits in the `reserved` field.
  *
  * `HighPriority` and `HasRouteTag` are annotations a peer may read.
  * `Fragmented` describes a mechanism this client does not implement —
@@ -260,14 +260,14 @@ export declare const ReservedFlag: {
 /**
  * Frame-decoding caps, mirroring Rust 2.0's `DecodeLimits`.
  *
- * The frame cap is DERIVED (header + ext + payload), never set independently:
+ * The frame cap is DERIVED (header + metadata + payload), never set independently:
  * a max frame that disagreed with its parts would reject frames whose parts
  * were each individually legal. The default payload cap matches the Rust
  * decompression-bomb cap (16 MiB), so both peers agree on what fits.
  */
 export interface DecodeLimits {
     readonly maxPayloadLen: number;
-    readonly maxExtHeaderLen: number;
+    readonly maxMetadataSize: number;
 }
 export declare const DEFAULT_DECODE_LIMITS: DecodeLimits;
 /**
@@ -282,7 +282,7 @@ export interface PacketInit {
     messageId: number;
     bizType?: number;
     compression?: CompressionType;
-    extHeader?: Uint8Array;
+    metadata?: Uint8Array;
     payload?: Uint8Array;
     reserved?: number;
     version?: number;
@@ -294,12 +294,15 @@ export declare class Packet {
     bizType: number;
     messageId: number;
     reserved: number;
-    extHeader: Uint8Array;
+    metadata: Uint8Array;
     payload: Uint8Array;
+    /** Opaque per-packet bytes between the fixed header and payload. */
+    get metadataLength(): number;
+    setMetadata(metadata: Uint8Array): void;
     constructor(init: PacketInit);
-    static oneWay(messageId: number, payload?: Uint8Array): Packet;
-    static request(messageId: number, payload?: Uint8Array): Packet;
-    static response(messageId: number, payload?: Uint8Array): Packet;
+    static oneWay(messageId: number, payload?: Uint8Array, metadata?: Uint8Array): Packet;
+    static request(messageId: number, payload?: Uint8Array, metadata?: Uint8Array): Packet;
+    static response(messageId: number, payload?: Uint8Array, metadata?: Uint8Array): Packet;
     hasFlag(flag: number): boolean;
     setFlag(flag: number, on?: boolean): void;
     totalLength(): number;
@@ -392,13 +395,13 @@ export declare class ReconnectManager {
 }
 //# sourceMappingURL=reconnect.d.ts.map
 // ===== transport-client.d.ts =====
-import { CompressionType, type DecodeLimits } from './packet.js';
+import { CompressionType, type DecodeLimits, Packet } from './packet.js';
 import { type CompressionCodec } from './codec.js';
 import { type EnqueuedInfo, type TransportCloseEvent, type TransportConnector, TransportState } from './transport.js';
 import { type TextFramePolicy, type WebSocketFactory } from './websocket-transport.js';
 export interface SendOptions {
     bizType?: number;
-    extHeader?: Uint8Array;
+    metadata?: Uint8Array;
     /**
      * Compression algorithm. The registered codec is applied on THIS side
      * before enqueue; no codec for the algorithm rejects the send — a raw
@@ -456,7 +459,7 @@ export interface ClientMessage {
     readonly data: Uint8Array;
     readonly bizType: number;
     readonly messageId: number;
-    readonly extHeader: Uint8Array;
+    readonly metadata: Uint8Array;
 }
 /**
  * A request delivered to the client that carries the obligation to answer.
@@ -471,7 +474,7 @@ export interface ClientRequest {
     readonly data: Uint8Array;
     readonly bizType: number;
     readonly messageId: number;
-    readonly extHeader: Uint8Array;
+    readonly metadata: Uint8Array;
     readonly hasResponded: boolean;
     respond(payload: Uint8Array, options?: SendOptions): Promise<void>;
 }
@@ -541,6 +544,8 @@ export declare class TransportClient {
      */
     send(payload: Uint8Array, options?: SendOptions): Promise<void>;
     request(payload: Uint8Array, options?: RequestOptions): Promise<Uint8Array>;
+    /** Return the normalized response packet, including its independent metadata. */
+    requestMessage(payload: Uint8Array, options?: RequestOptions): Promise<Packet>;
     on(event: 'message', cb: (msg: ClientMessage) => void): () => void;
     on(event: 'request', cb: (req: ClientRequest) => void): () => void;
     on(event: 'messageEnqueued', cb: (info: EnqueuedInfo) => void): () => void;

@@ -19,7 +19,7 @@ import type {
 } from './transport.js';
 import { requireNonNegativeFinite } from './validate.js';
 import {
-  DEFAULT_MAX_EXT_HEADER_LEN,
+  DEFAULT_MAX_METADATA_SIZE,
   DEFAULT_MAX_PAYLOAD_LEN,
   FIXED_HEADER_LEN,
 } from './constants.js';
@@ -67,7 +67,7 @@ export interface WebSocketConnectorOptions {
 
 /** Default outbound high-water mark: one maximum Rust 2.0 frame. */
 export const DEFAULT_MAX_BUFFERED_BYTES =
-  FIXED_HEADER_LEN + DEFAULT_MAX_EXT_HEADER_LEN + DEFAULT_MAX_PAYLOAD_LEN;
+  FIXED_HEADER_LEN + DEFAULT_MAX_METADATA_SIZE + DEFAULT_MAX_PAYLOAD_LEN;
 
 function defaultWebSocketFactory(
   url: string,

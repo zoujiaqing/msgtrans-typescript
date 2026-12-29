@@ -13,7 +13,7 @@ import {
   type WebSocketLike,
 } from '../src/index.js';
 import {
-  DEFAULT_MAX_EXT_HEADER_LEN,
+  DEFAULT_MAX_METADATA_SIZE,
   DEFAULT_MAX_PAYLOAD_LEN,
   FIXED_HEADER_LEN,
 } from '../src/constants.js';
@@ -125,12 +125,12 @@ it('allows one complete Rust-sized frame when the WebSocket buffer is empty', as
   const packet = new Packet({
     packetType: PacketType.OneWay,
     messageId: 1,
-    extHeader: new Uint8Array(DEFAULT_MAX_EXT_HEADER_LEN),
+    metadata: new Uint8Array(DEFAULT_MAX_METADATA_SIZE),
     payload: new Uint8Array(DEFAULT_MAX_PAYLOAD_LEN),
   });
   await link.enqueue(packet);
   expect(mock.sent[0]?.length).toBe(
-    FIXED_HEADER_LEN + DEFAULT_MAX_EXT_HEADER_LEN + DEFAULT_MAX_PAYLOAD_LEN,
+    FIXED_HEADER_LEN + DEFAULT_MAX_METADATA_SIZE + DEFAULT_MAX_PAYLOAD_LEN,
   );
   mock.bufferedAmount = 1;
   await expect(link.enqueue(packet)).rejects.toBeInstanceOf(BackpressureError);

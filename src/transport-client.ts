@@ -29,7 +29,7 @@ import {
 
 export interface SendOptions {
   bizType?: number;
-  extHeader?: Uint8Array;
+  metadata?: Uint8Array;
   /**
    * Compression algorithm. The registered codec is applied on THIS side
    * before enqueue; no codec for the algorithm rejects the send — a raw
@@ -93,7 +93,7 @@ export interface ClientMessage {
   readonly data: Uint8Array;
   readonly bizType: number;
   readonly messageId: number;
-  readonly extHeader: Uint8Array;
+  readonly metadata: Uint8Array;
 }
 
 /**
@@ -109,7 +109,7 @@ export interface ClientRequest {
   readonly data: Uint8Array;
   readonly bizType: number;
   readonly messageId: number;
-  readonly extHeader: Uint8Array;
+  readonly metadata: Uint8Array;
   readonly hasResponded: boolean;
   respond(payload: Uint8Array, options?: SendOptions): Promise<void>;
 }
@@ -556,7 +556,7 @@ export class TransportClient {
         buildPlain(PacketType.OneWay, payload, options),
       );
     }
-    return this.scheduleOutbound(session, payload.length, async () => {
+    return this.scheduleOutbound(session, payload.length + (options.metadata?.length ?? 0), async () => {
       const packet = await this.buildOutbound(session, PacketType.OneWay, payload, options);
       await session.manager.send(packet);
     });
@@ -566,6 +566,14 @@ export class TransportClient {
     payload: Uint8Array,
     options: RequestOptions = {},
   ): Promise<Uint8Array> {
+    return (await this.requestMessage(payload, options)).payload;
+  }
+
+  /** Return the normalized response packet, including its independent metadata. */
+  async requestMessage(
+    payload: Uint8Array,
+    options: RequestOptions = {},
+  ): Promise<Packet> {
     if (options.timeoutMs !== undefined) {
       requireNonNegativeFinite('timeoutMs', options.timeoutMs);
     }
@@ -578,11 +586,11 @@ export class TransportClient {
       const response = await session.manager.request(packet, {
         timeoutMs: options.timeoutMs,
       });
-      return response.payload;
+      return response;
     }
     const { response } = await this.scheduleOutbound(
       session,
-      payload.length,
+      payload.length + (options.metadata?.length ?? 0),
       async () => {
         const packet = await this.buildOutbound(
           session,
@@ -597,7 +605,7 @@ export class TransportClient {
         };
       },
     );
-    return (await response).payload;
+    return response;
   }
 
   on(event: 'message', cb: (msg: ClientMessage) => void): () => void;
@@ -760,7 +768,7 @@ export class TransportClient {
         buildPlain(PacketType.Response, payload, merged, request.messageId),
       );
     }
-    return this.scheduleOutbound(session, payload.length, async () => {
+    return this.scheduleOutbound(session, payload.length + (options.metadata?.length ?? 0), async () => {
       const packet = await this.buildOutbound(
         session,
         PacketType.Response,
@@ -797,7 +805,7 @@ export class TransportClient {
       packetType,
       messageId,
       bizType: options.bizType ?? 0,
-      extHeader: options.extHeader,
+      metadata: options.metadata,
       compression,
       payload: body,
     });
@@ -894,8 +902,8 @@ class ClientMessageImpl implements ClientMessage {
   get messageId(): number {
     return this.packet.messageId;
   }
-  get extHeader(): Uint8Array {
-    return this.packet.extHeader;
+  get metadata(): Uint8Array {
+    return this.packet.metadata;
   }
 }
 
@@ -924,8 +932,8 @@ class ClientRequestImpl implements ClientRequest {
   get messageId(): number {
     return this.packet.messageId;
   }
-  get extHeader(): Uint8Array {
-    return this.packet.extHeader;
+  get metadata(): Uint8Array {
+    return this.packet.metadata;
   }
   get hasResponded(): boolean {
     return this.respondedFlag;
@@ -954,7 +962,7 @@ function buildPlain(
     packetType,
     messageId,
     bizType: options.bizType ?? 0,
-    extHeader: options.extHeader,
+    metadata: options.metadata,
     compression: CompressionType.None,
     payload,
   });

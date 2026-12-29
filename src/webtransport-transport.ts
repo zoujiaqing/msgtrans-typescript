@@ -184,7 +184,7 @@ class WebTransportSession implements TransportSession {
   private async readLoop(readable: ReadableStream<Uint8Array>): Promise<void> {
     const reader = readable.getReader();
     const maxFrame =
-      FIXED_HEADER_LEN + this.limits.maxExtHeaderLen + this.limits.maxPayloadLen;
+      FIXED_HEADER_LEN + this.limits.maxMetadataSize + this.limits.maxPayloadLen;
     let buffer: Uint8Array = new Uint8Array(0);
     try {
       for (;;) {

@@ -2,8 +2,8 @@ export const PROTOCOL_VERSION = 1;
 
 export const FIXED_HEADER_LEN = 16;
 
-/** Wire-format ceiling for `ext_header_len` — the field is a u16. */
-export const WIRE_MAX_EXT_HEADER_LEN = 0xffff;
+/** Wire-format ceiling for `metadata_len` — the field is a u16. */
+export const WIRE_MAX_METADATA_SIZE = 0xffff;
 
 /** Wire-format ceiling for `payload_len` — the field is a u32. */
 export const WIRE_MAX_PAYLOAD_LEN = 0xffffffff;
@@ -18,5 +18,5 @@ export const WIRE_MAX_PAYLOAD_LEN = 0xffffffff;
  */
 export const DEFAULT_MAX_PAYLOAD_LEN = 16 * 1024 * 1024;
 
-/** Default maximum ext-header per frame: the u16 wire ceiling. */
-export const DEFAULT_MAX_EXT_HEADER_LEN = WIRE_MAX_EXT_HEADER_LEN;
+/** Default maximum metadata per frame: the u16 wire ceiling. */
+export const DEFAULT_MAX_METADATA_SIZE = WIRE_MAX_METADATA_SIZE;

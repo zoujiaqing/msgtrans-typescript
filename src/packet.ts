@@ -1,9 +1,9 @@
 import {
-  DEFAULT_MAX_EXT_HEADER_LEN,
+  DEFAULT_MAX_METADATA_SIZE,
   DEFAULT_MAX_PAYLOAD_LEN,
   FIXED_HEADER_LEN,
   PROTOCOL_VERSION,
-  WIRE_MAX_EXT_HEADER_LEN,
+  WIRE_MAX_METADATA_SIZE,
   WIRE_MAX_PAYLOAD_LEN,
 } from './constants.js';
 import {
@@ -30,7 +30,7 @@ export type CompressionType =
   (typeof CompressionType)[keyof typeof CompressionType];
 
 /**
- * Wire metadata bits in the `reserved` field.
+ * Wire flag bits in the `reserved` field.
  *
  * `HighPriority` and `HasRouteTag` are annotations a peer may read.
  * `Fragmented` describes a mechanism this client does not implement —
@@ -46,19 +46,19 @@ export const ReservedFlag = {
 /**
  * Frame-decoding caps, mirroring Rust 2.0's `DecodeLimits`.
  *
- * The frame cap is DERIVED (header + ext + payload), never set independently:
+ * The frame cap is DERIVED (header + metadata + payload), never set independently:
  * a max frame that disagreed with its parts would reject frames whose parts
  * were each individually legal. The default payload cap matches the Rust
  * decompression-bomb cap (16 MiB), so both peers agree on what fits.
  */
 export interface DecodeLimits {
   readonly maxPayloadLen: number;
-  readonly maxExtHeaderLen: number;
+  readonly maxMetadataSize: number;
 }
 
 export const DEFAULT_DECODE_LIMITS: DecodeLimits = {
   maxPayloadLen: DEFAULT_MAX_PAYLOAD_LEN,
-  maxExtHeaderLen: DEFAULT_MAX_EXT_HEADER_LEN,
+  maxMetadataSize: DEFAULT_MAX_METADATA_SIZE,
 };
 
 /**
@@ -74,13 +74,13 @@ export function normalizeDecodeLimits(
     'maxPayloadLen',
     limits?.maxPayloadLen ?? DEFAULT_MAX_PAYLOAD_LEN,
   );
-  const ext = requireNonNegativeInt(
-    'maxExtHeaderLen',
-    limits?.maxExtHeaderLen ?? DEFAULT_MAX_EXT_HEADER_LEN,
+  const metadataBytes = requireNonNegativeInt(
+    'maxMetadataSize',
+    limits?.maxMetadataSize ?? DEFAULT_MAX_METADATA_SIZE,
   );
   return {
     maxPayloadLen: Math.min(payload, WIRE_MAX_PAYLOAD_LEN),
-    maxExtHeaderLen: Math.min(ext, WIRE_MAX_EXT_HEADER_LEN),
+    maxMetadataSize: Math.min(metadataBytes, WIRE_MAX_METADATA_SIZE),
   };
 }
 
@@ -100,7 +100,7 @@ export interface PacketInit {
   messageId: number;
   bizType?: number;
   compression?: CompressionType;
-  extHeader?: Uint8Array;
+  metadata?: Uint8Array;
   payload?: Uint8Array;
   reserved?: number;
   version?: number;
@@ -113,8 +113,17 @@ export class Packet {
   bizType: number;
   messageId: number;
   reserved: number;
-  extHeader: Uint8Array;
+  metadata: Uint8Array;
   payload: Uint8Array;
+
+  /** Opaque per-packet bytes between the fixed header and payload. */
+  get metadataLength(): number {
+    return this.metadata.length;
+  }
+
+  setMetadata(metadata: Uint8Array): void {
+    this.metadata = metadata;
+  }
 
   constructor(init: PacketInit) {
     this.version = init.version ?? PROTOCOL_VERSION;
@@ -123,20 +132,20 @@ export class Packet {
     this.bizType = (init.bizType ?? 0) & 0xff;
     this.messageId = (init.messageId ?? 0) >>> 0;
     this.reserved = (init.reserved ?? 0) & 0xffff;
-    this.extHeader = init.extHeader ?? EMPTY;
+    this.metadata = init.metadata ?? EMPTY;
     this.payload = init.payload ?? EMPTY;
   }
 
-  static oneWay(messageId: number, payload: Uint8Array = EMPTY): Packet {
-    return new Packet({ packetType: PacketType.OneWay, messageId, payload });
+  static oneWay(messageId: number, payload: Uint8Array = EMPTY, metadata: Uint8Array = EMPTY): Packet {
+    return new Packet({ packetType: PacketType.OneWay, messageId, payload, metadata });
   }
 
-  static request(messageId: number, payload: Uint8Array = EMPTY): Packet {
-    return new Packet({ packetType: PacketType.Request, messageId, payload });
+  static request(messageId: number, payload: Uint8Array = EMPTY, metadata: Uint8Array = EMPTY): Packet {
+    return new Packet({ packetType: PacketType.Request, messageId, payload, metadata });
   }
 
-  static response(messageId: number, payload: Uint8Array = EMPTY): Packet {
-    return new Packet({ packetType: PacketType.Response, messageId, payload });
+  static response(messageId: number, payload: Uint8Array = EMPTY, metadata: Uint8Array = EMPTY): Packet {
+    return new Packet({ packetType: PacketType.Response, messageId, payload, metadata });
   }
 
   hasFlag(flag: number): boolean {
@@ -152,7 +161,7 @@ export class Packet {
   }
 
   totalLength(): number {
-    return FIXED_HEADER_LEN + this.extHeader.length + this.payload.length;
+    return FIXED_HEADER_LEN + this.metadata.length + this.payload.length;
   }
 
   /**
@@ -164,9 +173,9 @@ export class Packet {
    * behavior checked only the raw u16/u32 wire ceilings — up to 4 GiB.)
    */
   encode(limits: DecodeLimits = DEFAULT_DECODE_LIMITS): Uint8Array {
-    if (this.extHeader.length > limits.maxExtHeaderLen) {
+    if (this.metadata.length > limits.maxMetadataSize) {
       throw new DecodeLimitError(
-        `ext_header too large: ${this.extHeader.length} > ${limits.maxExtHeaderLen}`,
+        `metadata too large: ${this.metadata.length} > ${limits.maxMetadataSize}`,
       );
     }
     if (this.payload.length > limits.maxPayloadLen) {
@@ -175,9 +184,9 @@ export class Packet {
       );
     }
     // Wire ceilings are a hard floor under any configured limits.
-    if (this.extHeader.length > WIRE_MAX_EXT_HEADER_LEN) {
+    if (this.metadata.length > WIRE_MAX_METADATA_SIZE) {
       throw new WireFormatError(
-        `ext_header exceeds wire format: ${this.extHeader.length}`,
+        `metadata exceeds wire format: ${this.metadata.length}`,
       );
     }
     if (this.payload.length > WIRE_MAX_PAYLOAD_LEN) {
@@ -194,12 +203,12 @@ export class Packet {
     buf[2] = this.packetType & 0xff;
     buf[3] = this.bizType & 0xff;
     view.setUint32(4, this.messageId >>> 0, false);
-    view.setUint16(8, this.extHeader.length & 0xffff, false);
+    view.setUint16(8, this.metadata.length & 0xffff, false);
     view.setUint32(10, this.payload.length >>> 0, false);
     view.setUint16(14, this.reserved & 0xffff, false);
 
-    buf.set(this.extHeader, FIXED_HEADER_LEN);
-    buf.set(this.payload, FIXED_HEADER_LEN + this.extHeader.length);
+    buf.set(this.metadata, FIXED_HEADER_LEN);
+    buf.set(this.payload, FIXED_HEADER_LEN + this.metadata.length);
 
     return buf;
   }
@@ -241,13 +250,13 @@ export class Packet {
     const packetType = packetTypeByte as PacketType;
     const bizType = bytes[3]!;
     const messageId = view.getUint32(4, false);
-    const extHeaderLen = view.getUint16(8, false);
+    const metadataLength = view.getUint16(8, false);
     const payloadLen = view.getUint32(10, false);
     const reserved = view.getUint16(14, false);
 
-    if (extHeaderLen > limits.maxExtHeaderLen) {
+    if (metadataLength > limits.maxMetadataSize) {
       throw new DecodeLimitError(
-        `declared ext_header ${extHeaderLen} > limit ${limits.maxExtHeaderLen}`,
+        `declared metadata ${metadataLength} > limit ${limits.maxMetadataSize}`,
       );
     }
     if (payloadLen > limits.maxPayloadLen) {
@@ -256,7 +265,7 @@ export class Packet {
       );
     }
 
-    const expected = FIXED_HEADER_LEN + extHeaderLen + payloadLen;
+    const expected = FIXED_HEADER_LEN + metadataLength + payloadLen;
     if (bytes.length < expected) {
       throw new IncompletePacketError(
         `packet incomplete: have ${bytes.length}, need ${expected}`,
@@ -268,12 +277,12 @@ export class Packet {
       );
     }
 
-    const extStart = FIXED_HEADER_LEN;
-    const extEnd = extStart + extHeaderLen;
-    const payloadEnd = extEnd + payloadLen;
-    const extHeader =
-      extHeaderLen === 0 ? EMPTY : bytes.slice(extStart, extEnd);
-    const payload = payloadLen === 0 ? EMPTY : bytes.slice(extEnd, payloadEnd);
+    const metadataStart = FIXED_HEADER_LEN;
+    const metadataEnd = metadataStart + metadataLength;
+    const payloadEnd = metadataEnd + payloadLen;
+    const metadata =
+      metadataLength === 0 ? EMPTY : bytes.slice(metadataStart, metadataEnd);
+    const payload = payloadLen === 0 ? EMPTY : bytes.slice(metadataEnd, payloadEnd);
 
     return new Packet({
       version,
@@ -282,7 +291,7 @@ export class Packet {
       bizType,
       messageId,
       reserved,
-      extHeader,
+      metadata,
       payload,
     });
   }

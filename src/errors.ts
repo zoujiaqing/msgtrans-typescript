@@ -41,7 +41,7 @@ export class UnknownWireValueError extends WireFormatError {
 
 /**
  * A structurally valid frame that exceeds the configured `DecodeLimits`
- * (payload, ext header, or decompressed size). A protocol-level violation:
+ * (payload, metadata, or decompressed size). A protocol-level violation:
  * under strict semantics the connection is closed, matching the Rust side.
  */
 export class DecodeLimitError extends WireFormatError {

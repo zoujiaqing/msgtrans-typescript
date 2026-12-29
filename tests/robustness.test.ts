@@ -182,10 +182,10 @@ describe('send failure on a dead socket', () => {
     const oversized = new Packet({
       packetType: PacketType.OneWay,
       messageId: 1,
-      extHeader: new Uint8Array(0x10000), // > MAX_EXT_HEADER_LEN (0xffff)
+      metadata: new Uint8Array(0x10000), // > MAX_METADATA_SIZE (0xffff)
       payload: new Uint8Array(),
     });
-    await expect(t.send(oversized)).rejects.toThrow('ext_header too large');
+    await expect(t.send(oversized)).rejects.toThrow('metadata too large');
     expect(t.state).toBe(TransportState.Open);
     expect(closes).toHaveLength(0);
     expect(m.sent).toHaveLength(0); // never reached the socket
